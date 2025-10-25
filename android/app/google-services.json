@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "701271025447",
+    "firebase_url": "https://special-a6146-default-rtdb.firebaseio.com",
+    "project_id": "special-a6146",
+    "storage_bucket": "special-a6146.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:701271025447:android:79ca687763a465eef96b02",
+        "android_client_info": {
+          "package_name": "com.example.blind_assist"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDZFNbSUA572cTzEz9Ihmf_N8N8meB9pR8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
