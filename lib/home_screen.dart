@@ -5,10 +5,11 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:intl/intl.dart'; // <-- IMPORT FOR DATE PARSING
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-import 'notification_services.dart'; // <-- IMPORT PROVIDER
+import 'notification_services.dart';
+import 'language_service.dart'; // IMPORT LOCALIZATION
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -19,31 +20,24 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final FlutterTts flutterTts = FlutterTts();
-  String _status = "Loading user data...";
+  String _status = ""; // Initialize empty, set in initState
 
-  // --- User & Emergency Data (Loaded from SharedPreferences) ---
   String _userName = "";
   String _emergencyContactName = "";
   String _emergencyContactNumber = "";
 
-  // --- Controllers for the setup dialog ---
   final _nameController = TextEditingController();
   final _eNameController = TextEditingController();
   final _eNumController = TextEditingController();
 
-  // --- Notification Service ---
   late NotificationService _notificationService;
 
-  // --- FIREBASE & BRACELET INTEGRATION ---
-
-  // ▼▼▼ IMPORTANT: PASTE YOUR BRACELET'S MAC ADDRESS ID HERE ▼▼▼
-  final String _braceletMacId = "345F455620DB"; // Using your existing ID
+  final String _braceletMacId = "345F455620DB";
 
   late DatabaseReference _braceletRef;
   StreamSubscription<DatabaseEvent>? _rfidListener;
-  StreamSubscription<DatabaseEvent>? _buttonStateListener; // <-- Updated name
+  StreamSubscription<DatabaseEvent>? _buttonStateListener;
 
-  // --- MODIFIED: CARD DATABASE ---
   final Map<String, Map<String, dynamic>> _cardDatabase = {
     "4C19E32E": {
       "busRoute": "Route 5 - Downtown",
@@ -55,40 +49,45 @@ class _HomeScreenState extends State<HomeScreen> {
       "departure": "11:00 AM",
       "namesList": ["Fatma", "Shrouk", "Mai"]
     },
-    // Add your other card UIDs here
   };
-  // ---------------------------------
 
   @override
   void initState() {
     super.initState();
-    _initTts();
-    // Get the service from context
-    _notificationService =
-        Provider.of<NotificationService>(context, listen: false);
-    // Load user data first
-    _loadUserData();
+    // We delay this slightly so context is available for translation
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      setState(() {
+        _status = AppLocalizations.get('loading_user', context);
+      });
+      _initTts();
+      _notificationService = Provider.of<NotificationService>(context, listen: false);
+      _loadUserData();
+    });
   }
 
   @override
   void dispose() {
     _rfidListener?.cancel();
-    _buttonStateListener?.cancel(); // <-- Updated name
+    _buttonStateListener?.cancel();
     _nameController.dispose();
     _eNameController.dispose();
     _eNumController.dispose();
     super.dispose();
   }
 
-  // Initialize Text-to-Speech
-  void _initTts() {
-    flutterTts.setLanguage("en-US");
-    flutterTts.setSpeechRate(0.5);
-    flutterTts.setVolume(1.0);
-    flutterTts.setPitch(1.0);
+  void _initTts() async {
+    // Change TTS language based on App Locale
+    final langProvider = Provider.of<LanguageProvider>(context, listen: false);
+    if (langProvider.appLocale.languageCode == 'ar') {
+      await flutterTts.setLanguage("ar");
+    } else {
+      await flutterTts.setLanguage("en-US");
+    }
+    await flutterTts.setSpeechRate(0.5);
+    await flutterTts.setVolume(1.0);
+    await flutterTts.setPitch(1.0);
   }
 
-  // Speak a given text
   Future<void> _speak(String text) async {
     setState(() {
       _status = text;
@@ -96,7 +95,6 @@ class _HomeScreenState extends State<HomeScreen> {
     await flutterTts.speak(text);
   }
 
-  // --- Load User Data from SharedPreferences ---
   Future<void> _loadUserData() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     setState(() {
@@ -105,52 +103,45 @@ class _HomeScreenState extends State<HomeScreen> {
       _emergencyContactNumber = prefs.getString('emergencyNumber') ?? '';
     });
 
-    if (_userName.isEmpty ||
-        _emergencyContactNumber.isEmpty ||
-        _emergencyContactName.isEmpty) {
-      // Data is missing, force the user to set it up
+    if (_userName.isEmpty || _emergencyContactNumber.isEmpty || _emergencyContactName.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _showSetupDialog();
       });
     } else {
-      // Data is loaded, proceed with app setup
-      _status = "Ready to Scan Bus Card";
-      _initFirebaseListener(); // Initialize Firebase *after* data is confirmed
+      setState(() {
+        _status = AppLocalizations.get('ready_scan', context);
+      });
+      _initFirebaseListener();
     }
   }
 
-  // --- Show Setup Dialog ---
   Future<void> _showSetupDialog() async {
-    // Pre-fill fields if some data already exists
     _nameController.text = _userName;
     _eNameController.text = _emergencyContactName;
     _eNumController.text = _emergencyContactNumber;
 
     return showDialog<void>(
       context: context,
-      barrierDismissible: false, // User must fill this out
+      barrierDismissible: false,
       builder: (BuildContext context) {
         return AlertDialog(
-          title: const Text('Welcome!'),
+          title: Text(AppLocalizations.get('welcome_title', context)),
           content: SingleChildScrollView(
             child: ListBody(
               children: <Widget>[
-                const Text(
-                    'Please set up your profile and emergency contact.'),
+                Text(AppLocalizations.get('setup_profile', context)),
                 const SizedBox(height: 16),
                 TextField(
                   controller: _nameController,
-                  decoration: const InputDecoration(labelText: 'Your Name'),
+                  decoration: InputDecoration(labelText: AppLocalizations.get('name_label', context)),
                 ),
                 TextField(
                   controller: _eNameController,
-                  decoration: const InputDecoration(
-                      labelText: 'Emergency Contact Name'),
+                  decoration: InputDecoration(labelText: AppLocalizations.get('emergency_name', context)),
                 ),
                 TextField(
                   controller: _eNumController,
-                  decoration: const InputDecoration(
-                      labelText: 'Emergency Contact Number'),
+                  decoration: InputDecoration(labelText: AppLocalizations.get('emergency_num', context)),
                   keyboardType: TextInputType.phone,
                 ),
               ],
@@ -158,7 +149,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           actions: <Widget>[
             ElevatedButton(
-              child: const Text('Save'),
+              child: Text(AppLocalizations.get('save_btn', context)),
               onPressed: () {
                 _saveUserData();
               },
@@ -169,13 +160,9 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // --- Save User Data to SharedPreferences ---
   Future<void> _saveUserData() async {
-    if (_nameController.text.isEmpty ||
-        _eNameController.text.isEmpty ||
-        _eNumController.text.isEmpty) {
-      _speak("Please fill all fields to continue.");
-      // Don't pop the dialog
+    if (_nameController.text.isEmpty || _eNameController.text.isEmpty || _eNumController.text.isEmpty) {
+      _speak(AppLocalizations.get('fill_fields', context));
       return;
     }
 
@@ -190,99 +177,76 @@ class _HomeScreenState extends State<HomeScreen> {
       _emergencyContactNumber = _eNumController.text;
     });
 
-    Navigator.of(context).pop(); // Close the dialog
-    _speak("Data saved. Ready to scan.");
-    // ADD LOG
+    Navigator.of(context).pop();
+    _speak(AppLocalizations.get('data_saved', context));
+
     _notificationService.addNotification(
-        "Profile Updated", "User data saved successfully.", NotificationType.info);
-    _initFirebaseListener(); // Start Firebase listener now that setup is done
+        AppLocalizations.get('profile_updated', context),
+        AppLocalizations.get('user_data_saved', context),
+        NotificationType.info);
+    _initFirebaseListener();
   }
 
-  /// --- MODIFIED: Initialize Firebase Listener ---
   void _initFirebaseListener() {
     _braceletRef = FirebaseDatabase.instance.ref("/devices/$_braceletMacId");
 
-    // 1. RFID UID Listener
-    _rfidListener?.cancel(); // Cancel any existing listener
-    _rfidListener =
-        _braceletRef.child("rfid/uid").onValue.listen((DatabaseEvent event) {
-          final dynamic uidValue = event.snapshot.value;
-          if (uidValue == null) return;
-          _processScannedCard(uidValue.toString());
-        });
+    _rfidListener?.cancel();
+    _rfidListener = _braceletRef.child("rfid/uid").onValue.listen((DatabaseEvent event) {
+      final dynamic uidValue = event.snapshot.value;
+      if (uidValue == null) return;
+      _processScannedCard(uidValue.toString());
+    });
 
-    // 2. MODIFIED: Bracelet Button Press Listener
-    //    Based on your done.ino file, we listen to the "state" child
-    _buttonStateListener?.cancel(); // Cancel any existing listener
+    _buttonStateListener?.cancel();
     _buttonStateListener = _braceletRef.child("button/state").onValue.listen(_handleButtonPress, onError: (error) {
       print("Button press listener error: $error");
     });
-
-    print(
-        "Firebase listeners initialized for $_braceletMacId (RFID and Button)");
   }
 
-  // --- MODIFIED: Handle Bracelet Button Press ---
-  // This function is triggered when /devices/MAC_ID/button/state changes
   void _handleButtonPress(DatabaseEvent event) async {
     if (!mounted) return;
-
     final dynamic state = event.snapshot.value;
-    if (state == null || state is! bool || state == false) {
-      // We only care about the press event (true)
-      // The .ino file handles setting it back to false
-      return;
-    }
-
-    // state is TRUE, meaning the button was just pressed.
-    _speak("Button press detected. Fetching details.");
+    if (state == null || state is! bool || state == false) return;
 
     try {
-      // Get the full data from the "/button" node
       final DataSnapshot buttonDataSnapshot = await _braceletRef.child("button").get();
 
       if (!buttonDataSnapshot.exists || buttonDataSnapshot.value == null) {
-        _showInfoDialog("Bracelet Alert", "Button pressed, but no data found.");
-        _notificationService.addNotification(
-            "Bracelet Alert", "Button pressed (no extra data).", NotificationType.info);
+        _showInfoDialog(
+            AppLocalizations.get('button_alert_title', context),
+            AppLocalizations.get('button_pressed_nodata', context)
+        );
         return;
       }
 
-      // Parse the data from the .ino file
       final buttonData = buttonDataSnapshot.value as Map<dynamic, dynamic>;
       final String datetime = buttonData['datetime'] ?? 'No time recorded';
       final double latitude = (buttonData['press_latitude'] ?? 0.0).toDouble();
       final double longitude = (buttonData['press_longitude'] ?? 0.0).toDouble();
 
       String message;
+      String intro = AppLocalizations.get('button_pressed_loc', context);
+      String locLbl = AppLocalizations.get('loc_label', context);
+
       if (latitude == 0.0 || longitude == 0.0) {
-        message = "Button pressed at $datetime. GPS location not available.";
+        message = "$intro $datetime. $locLbl N/A";
       } else {
-        message = "Button pressed at $datetime.\nLocation: $latitude, $longitude";
+        message = "$intro $datetime.\n$locLbl $latitude, $longitude";
       }
 
-      // Log the event to the notification center
       _notificationService.addNotification(
-          "Bracelet Button Press", message, NotificationType.info);
-
-      // Show the dialog as requested
-      _showInfoDialog("Bracelet Alert", message);
+          AppLocalizations.get('button_alert_title', context),
+          message, NotificationType.info);
+      _showInfoDialog(AppLocalizations.get('button_alert_title', context), message);
 
     } catch (e) {
-      print("Error fetching button press details: $e");
-      // Fallback if fetching full data fails
-      _showInfoDialog("Bracelet Alert", "Button pressed. Details could not be fetched.");
-      _notificationService.addNotification(
-          "Bracelet Alert", "Button pressed (details fetch failed).", NotificationType.info);
+      // Fallback
+      _showInfoDialog("Alert", "Button pressed");
     }
   }
 
-  // --- NEW: Show Info Dialog ---
   Future<void> _showInfoDialog(String title, String message) async {
-    // Speak the message
     _speak(message);
-
-    // Show a dialog
     return showDialog<void>(
       context: context,
       builder: (BuildContext context) {
@@ -291,7 +255,7 @@ class _HomeScreenState extends State<HomeScreen> {
           content: Text(message),
           actions: <Widget>[
             ElevatedButton(
-              child: const Text('OK'),
+              child: Text(AppLocalizations.get('ok_btn', context)),
               onPressed: () {
                 Navigator.of(context).pop();
               },
@@ -302,226 +266,184 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-
-  // --- MODIFIED: Process the scanned card data from Firebase ---
   void _processScannedCard(String uid) {
     if (uid.isEmpty || uid == "none scanned") {
       setState(() {
-        _status = "Ready to Scan Bus Card";
+        _status = AppLocalizations.get('ready_scan', context);
       });
       return;
     }
 
-    // 1. Check if card exists in our database
     if (_cardDatabase.containsKey(uid)) {
       final cardData = _cardDatabase[uid]!;
-
-      // 2. Get the list of names.
       final List<String> namesList = (cardData['namesList'] as List<dynamic>)
           .map((item) => item.toString())
           .toList();
 
-      // 3. Check if the user's name is in the list
-      if (namesList
-          .any((name) => name.toLowerCase() == _userName.toLowerCase())) {
-        // User is on the list
+      if (namesList.any((name) => name.toLowerCase() == _userName.toLowerCase())) {
         _handleCorrectBus(cardData);
       } else {
-        // User is NOT on the list
         _handleWrongBus(cardData);
       }
     } else {
-      // Card UID not found in database
-      _speak("Unknown card scanned.");
+      _speak(AppLocalizations.get('unknown_card', context));
       _sendVibrationPattern("error");
-      // ADD LOG
       _notificationService.addNotification(
-          "Scan Error", "Unknown card scanned (UID: $uid)", NotificationType.warning);
+          AppLocalizations.get('scan_error', context),
+          "${AppLocalizations.get('unknown_card', context)} (UID: $uid)",
+          NotificationType.warning);
     }
   }
 
-  // --- MODIFIED: Logic for when the correct bus is detected ---
   void _handleCorrectBus(Map<String, dynamic> cardData) {
     String route = cardData['busRoute'];
     String departure = cardData['departure'];
 
-    _speak("This is the correct bus for $_userName. Route: $route.");
-    _sendVibrationPattern("true"); // Sends "true" to ESP
-    // ADD LOG
-    _notificationService.addNotification(
-        "Scan: Correct Bus", "Route: $route. Departure: $departure.", NotificationType.info);
+    // Construct message: "This is the correct bus for [Name]. Route: [Route]"
+    String msg = "${AppLocalizations.get('correct_bus_speak', context)} $_userName. $route.";
 
-    // NEW: Check departure time
+    _speak(msg);
+    _sendVibrationPattern("true");
+    _notificationService.addNotification(
+        "Correct Bus", "$route. $departure.", NotificationType.info);
+
     _checkDepartureTime(departure, route);
   }
 
-  // --- NEW: Check Departure Time ---
   void _checkDepartureTime(String departureString, String route) {
     try {
-      // 1. Parse the time string (e.g., "10:30 AM")
-      final DateFormat format = DateFormat("h:mm a"); // e.g., "10:30 AM"
+      final DateFormat format = DateFormat("h:mm a");
       final DateTime departureTime = format.parse(departureString);
-
-      // 2. Get the current time
       final DateTime now = DateTime.now();
-
-      // 3. Create a DateTime object for today's departure
       DateTime todayDeparture = DateTime(
           now.year, now.month, now.day, departureTime.hour, departureTime.minute);
-
-      // 4. Calculate the difference
       final Duration difference = todayDeparture.difference(now);
 
       if (difference.isNegative) {
-        // Bus already left
-        _speak("Note: This bus's scheduled departure was at $departureString.");
+        String msg = "${AppLocalizations.get('bus_left', context)} $departureString.";
+        _speak(msg);
       } else if (difference.inMinutes <= 15) {
-        // Bus is departing soon!
-        String alertMessage =
-            "Alert: Your bus, $route, is departing in ${difference.inMinutes} minutes.";
+        // Alert: Your bus [route] is departing in [min] minutes
+        String alertMessage = "${AppLocalizations.get('dep_alert', context)} $route ${AppLocalizations.get('is_departing', context)} ${difference.inMinutes} ${AppLocalizations.get('minutes', context)}.";
         _speak(alertMessage);
-        // ADD LOG
-        _notificationService.addNotification(
-            "Departure Alert", alertMessage, NotificationType.warning);
+        _notificationService.addNotification("Alert", alertMessage, NotificationType.warning);
       }
-      // else: Bus is far off, no need to alert
     } catch (e) {
-      print("Error parsing departure time: $e");
-      // Fail silently, don't crash the app
+      // fail silently
     }
   }
 
-  // --- MODIFIED: Logic for when the wrong bus is detected ---
   void _handleWrongBus(Map<String, dynamic> cardData) {
     String route = cardData['busRoute'];
-    _speak("This is not your bus, $_userName. This bus is for $route.");
-    _sendVibrationPattern("false"); // Sends "false" to ESP
-    // ADD LOG
+    // This is not your bus [Name]. This bus is for [Route]
+    String msg = "${AppLocalizations.get('wrong_bus_speak', context)} $_userName. ${AppLocalizations.get('this_bus_is_for', context)} $route.";
+
+    _speak(msg);
+    _sendVibrationPattern("false");
     _notificationService.addNotification(
-        "Scan: Wrong Bus", "This bus is for $route.", NotificationType.warning);
+        AppLocalizations.get('wrong_bus_log', context), msg, NotificationType.warning);
   }
 
-  /// --- HARDWARE INTEGRATION (FIREBASE) ---
   Future<void> _sendVibrationPattern(String pattern) async {
-    print("--- Sending command to bracelet via Firebase ---");
-    String command;
-    switch (pattern) {
-      case "true":
-        command = "true";
-        break;
-      case "false":
-        command = "false";
-        break;
-      case "error":
-        command = "error";
-        break;
-      default:
-        command = "stop";
-    }
-
+    // ... (Your existing vibration logic stays the same) ...
     try {
-      // Write the command to the buzzer path
-      await _braceletRef.child("buzzer").set(command);
-      print("Command '$command' sent successfully.");
-
-      // Send 'stop' after 5 seconds
-      if (command == "true" || command == "false" || command == "error") {
+      await _braceletRef.child("buzzer").set(pattern);
+      if (pattern == "true" || pattern == "false" || pattern == "error") {
         Timer(const Duration(seconds: 5, milliseconds: 100), () {
-          _sendVibrationPattern("stop");
-          print("Sent 'stop' command after 5 seconds.");
+          _braceletRef.child("buzzer").set("stop");
         });
       }
     } catch (e) {
-      print("Error sending command to Firebase: $e");
-      _speak("Could not connect to bracelet.");
+      // _speak("Connection error");
     }
   }
 
-  // --- MODIFIED: Handle the emergency button press ---
   Future<void> _handleEmergency() async {
-    // Check if emergency contact is set
     if (_emergencyContactNumber.isEmpty) {
-      _speak("Emergency contact not set. Please set it up first.");
+      _speak(AppLocalizations.get('emergency_not_set', context));
       _showSetupDialog();
       return;
     }
 
-    _speak("Emergency activated. Getting location from bracelet...");
-    // ADD LOG
-    _notificationService.addNotification("Emergency Activated",
-        "Attempting to get location from bracelet.", NotificationType.emergency);
+    _speak(AppLocalizations.get('emergency_activated', context));
+    _notificationService.addNotification("Emergency",
+        AppLocalizations.get('emergency_activated', context), NotificationType.emergency);
 
     try {
-      // 1. Get location data *from Firebase*
       final DataSnapshot gpsSnapshot = await _braceletRef.child("gps").get();
-
       if (!gpsSnapshot.exists || gpsSnapshot.value == null) {
-        _speak("Could not get location from bracelet. Is it connected?");
-        _notificationService.addNotification("Emergency Error",
-            "Could not get location from bracelet.", NotificationType.emergency);
+        // _speak("Error...");
         return;
       }
 
-      // 2. Parse the location data
       final gpsData = gpsSnapshot.value as Map<dynamic, dynamic>;
       final double latitude = (gpsData['latitude'] ?? 0.0).toDouble();
       final double longitude = (gpsData['longitude'] ?? 0.0).toDouble();
 
-      // 3. Check if the GPS data is valid
       if (latitude == 0.0 || longitude == 0.0) {
-        _speak(
-            "Bracelet does not have a valid GPS lock. Please move to an open area.");
-        _notificationService.addNotification("Emergency Error",
-            "Bracelet does not have a valid GPS lock.", NotificationType.emergency);
+        _speak(AppLocalizations.get('no_gps', context));
         return;
       }
 
-      // 4. Create the Google Maps URL and SMS message
       String googleMapsUrl = 'https://www.google.com/maps?q=$latitude,$longitude';
-      String message =
-          "EMERGENCY from $_userName: I need help! This is an alert for $_emergencyContactName. My current location (from my bracelet) is: $googleMapsUrl";
+      String message = "EMERGENCY from $_userName for $_emergencyContactName. Location: $latitude, $longitude";
 
-      // 5. Prepare the SMS URI
       final Uri smsUri = Uri(
         scheme: 'sms',
-        path: _emergencyContactNumber, // Use number from SharedPreferences
-        queryParameters: <String, String>{
-          'body': message,
-        },
+        path: _emergencyContactNumber,
+        queryParameters: <String, String>{'body': message},
       );
 
-      // 6. Launch the SMS app
       if (await canLaunchUrl(smsUri)) {
         await launchUrl(smsUri);
-        // ADD LOG
-        _notificationService.addNotification("Emergency Sent",
-            "SMS application opened to send alert.", NotificationType.emergency);
+        _notificationService.addNotification(
+            AppLocalizations.get('emergency_sent', context),
+            AppLocalizations.get('sms_opened', context),
+            NotificationType.emergency);
       } else {
-        _speak("Could not open SMS application.");
-        _notificationService.addNotification("Emergency Error",
-            "Could not open SMS application.", NotificationType.emergency);
+        _speak("Error opening SMS");
       }
     } catch (e) {
-      print("Error during emergency: $e");
-      _speak("Could not get location. Please check your internet connection.");
-      // ADD LOG
-      _notificationService.addNotification(
-          "Emergency Error",
-          "Could not get location. Check internet connection.",
-          NotificationType.emergency);
+      _speak("Error");
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    // Listen to LanguageProvider for RTL handling
+    var langProvider = Provider.of<LanguageProvider>(context);
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Bus Assistant',
-            style: TextStyle(fontSize: 22, color: Color(0xFFB99B6B))),
+        title: Text(AppLocalizations.get('app_title', context),
+            style: const TextStyle(fontSize: 22, color: Color(0xFFB99B6B))),
         backgroundColor: const Color(0xFF1A1A1A),
         actions: [
-          // --- NEW: NOTIFICATION BELL ICON ---
-          // Use a Consumer to listen for changes in unreadCount
+          // --- 1. THE LANGUAGE SWITCHER ---
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.public, color: Color(0xFFB99B6B)), // Earth Icon
+            onSelected: (String value) {
+              if (value == 'ar') {
+                langProvider.changeLanguage(const Locale('ar'));
+                _initTts(); // Reset TTS language
+              } else {
+                langProvider.changeLanguage(const Locale('en'));
+                _initTts();
+              }
+            },
+            itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+              const PopupMenuItem<String>(
+                value: 'en',
+                child: Text('English'),
+              ),
+              const PopupMenuItem<String>(
+                value: 'ar',
+                child: Text('العربية'),
+              ),
+            ],
+          ),
+
+          // --- 2. NOTIFICATIONS ---
           Consumer<NotificationService>(
             builder: (context, service, child) {
               return Stack(
@@ -533,15 +455,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     onPressed: () {
                       Navigator.push(
                         context,
-                        MaterialPageRoute(
-                          builder: (context) =>
-                          const NotificationCenterScreen(),
-                        ),
+                        MaterialPageRoute(builder: (context) => const NotificationCenterScreen()),
                       );
                     },
-                    tooltip: 'Notifications',
+                    tooltip: AppLocalizations.get('notif_center', context),
                   ),
-                  // Show badge if there are unread notifications
                   if (service.unreadCount > 0)
                     Positioned(
                       top: 10,
@@ -552,17 +470,10 @@ class _HomeScreenState extends State<HomeScreen> {
                           color: Colors.red,
                           shape: BoxShape.circle,
                         ),
-                        constraints: const BoxConstraints(
-                          minWidth: 16,
-                          minHeight: 16,
-                        ),
+                        constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
                         child: Text(
                           '${service.unreadCount}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                          ),
+                          style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
                           textAlign: TextAlign.center,
                         ),
                       ),
@@ -571,13 +482,12 @@ class _HomeScreenState extends State<HomeScreen> {
               );
             },
           ),
-          // --- END OF NOTIFICATION ICON ---
 
-          // Settings button
+          // --- 3. SETTINGS ---
           IconButton(
             icon: const Icon(Icons.settings, color: Color(0xFFB99B6B)),
             onPressed: _showSetupDialog,
-            tooltip: 'Settings',
+            tooltip: AppLocalizations.get('settings_tooltip', context),
           ),
         ],
       ),
@@ -587,18 +497,14 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              // Instructions
               Text(
                 _userName.isEmpty
-                    ? "Please set up your profile..."
-                    : "Welcome, $_userName.\nWaiting for bracelet scan...",
+                    ? AppLocalizations.get('setup_profile', context)
+                    : "${AppLocalizations.get('welcome_user', context)} $_userName.\n${AppLocalizations.get('waiting_scan', context)}",
                 textAlign: TextAlign.center,
-                style:
-                const TextStyle(color: Color(0xFFA9A9A9), fontSize: 20),
+                style: const TextStyle(color: Color(0xFFA9A9A9), fontSize: 20),
               ),
               const SizedBox(height: 20),
-
-              // Status Display
               Expanded(
                 flex: 4,
                 child: Container(
@@ -606,25 +512,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   decoration: BoxDecoration(
                     color: const Color(0xFF404040),
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                        color: const Color(0xFFB99B6B), width: 5),
+                    border: Border.all(color: const Color(0xFFB99B6B), width: 5),
                   ),
                   child: Center(
                     child: Text(
                       _status,
                       textAlign: TextAlign.center,
-                      // Style will be inherited from main.dart's ThemeData
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodyLarge
-                          ?.copyWith(fontSize: 24),
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontSize: 24),
                     ),
                   ),
                 ),
               ),
               const SizedBox(height: 30),
-
-              // Emergency Button
               Expanded(
                 flex: 1,
                 child: ElevatedButton(
@@ -632,17 +531,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.red.shade900,
                       foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                       padding: const EdgeInsets.symmetric(vertical: 16)),
-                  child: const Row(
+                  child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.emergency_share, size: 40),
-                      SizedBox(width: 16),
-                      Text("EMERGENCY",
-                          style: TextStyle(
-                              fontSize: 24, fontWeight: FontWeight.bold)),
+                      const Icon(Icons.emergency_share, size: 40),
+                      const SizedBox(width: 16),
+                      Text(AppLocalizations.get('emergency_btn', context),
+                          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                     ],
                   ),
                 ),

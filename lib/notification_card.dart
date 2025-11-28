@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 
-import 'notification_services.dart'; // For formatting the date
+import 'notification_services.dart';
+import 'language_service.dart'; // Import localization
 
 class NotificationCard extends StatelessWidget {
   final AppNotification notification;
@@ -33,7 +35,7 @@ class NotificationCard extends StatelessWidget {
         return Colors.amber.shade600;
       case NotificationType.info:
       default:
-        return const Color(0xFFB99B6B); // Your theme's gold color
+        return const Color(0xFFB99B6B);
     }
   }
 
@@ -41,7 +43,12 @@ class NotificationCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final iconColor = _getColorForType(notification.type);
     final isUnread = !notification.isRead;
-    final timeFormat = DateFormat('MMM d, h:mm a'); // e.g., "Oct 26, 10:30 PM"
+
+    // Get the current locale code (e.g., 'en' or 'ar') to format the date correctly
+    final String currentLang = Provider.of<LanguageProvider>(context).appLocale.languageCode;
+
+    // Format date based on locale
+    final timeFormat = DateFormat('MMM d, h:mm a', currentLang);
 
     return Card(
       color: isUnread ? const Color(0xFF2C2C2C) : const Color(0xFF222222),
@@ -67,8 +74,7 @@ class NotificationCard extends StatelessWidget {
                     notification.title,
                     style: TextStyle(
                       fontSize: 18,
-                      fontWeight:
-                      isUnread ? FontWeight.bold : FontWeight.normal,
+                      fontWeight: isUnread ? FontWeight.bold : FontWeight.normal,
                       color: isUnread ? Colors.white : Colors.grey[400],
                     ),
                   ),
@@ -84,7 +90,7 @@ class NotificationCard extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Padding(
-              padding: const EdgeInsets.only(left: 40.0), // Align with title
+              padding: const EdgeInsets.symmetric(horizontal: 40.0), // Symmetric for RTL support
               child: Text(
                 notification.message,
                 style: TextStyle(
@@ -103,7 +109,7 @@ class NotificationCard extends StatelessWidget {
                     style: TextButton.styleFrom(
                       foregroundColor: const Color(0xFFB99B6B),
                     ),
-                    child: const Text('Mark as Read'),
+                    child: Text(AppLocalizations.get('mark_read', context)), // "Mark as Read"
                   ),
                 ],
               ),
